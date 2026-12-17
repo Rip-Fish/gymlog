@@ -230,3 +230,16 @@ textarea.tin { height: auto; min-height: 76px; padding: 12px 18px; border-radius
 .badge { font-size: 12px; font-weight: 700; color: var(--neon); border: 1px solid var(--neon); border-radius: 20px; padding: 4px 10px; white-space: nowrap; }
 
 .toast { position: fixed; left: 20px; right: 20px; bottom: calc(var(--nav) + 80px); z-index: 60; background: #fff; color: #0A0A0A; padding: 14px 18px; font-size: 15px; font-weight: 600; text-align: center; }
+
+/* alarm */
+.alarm { position: fixed; inset: 0; z-index: 70; background: var(--neon); color: #0A0A0A; display: flex; flex-direction: column; padding: 28px 20px calc(28px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
+.al-kick { font-size: 14px; font-weight: 700; opacity: .75; }
+.al-big { font-size: 108px; line-height: .86; margin-top: 28px; color: #0A0A0A; }
+.al-sub { font-size: 36px; margin-top: 14px; }
+.al-next { margin-top: auto; border-top: 2px solid #0A0A0A; padding-top: 16px; display: flex; flex-direction: column; gap: 4px; }
+.al-next span { font-size: 13px; font-weight: 700; opacity: .75; }
+.al-next b { font-size: 20px; }
+.al-next small { font-size: 15px; font-weight: 600; opacity: .8; }
+.al-stop { margin-top: 22px; height: 76px; border-radius: 40px; border: 0; background: #0A0A0A; color: var(--neon); font-size: 22px; font-weight: 800; }
+@media (prefers-reduced-motion: no-preference) { .al-big { animation: alpulse 1s ease-in-out infinite alternate; } }
+@keyframes alpulse { from { opacity: 1; } to { opacity: .55; } }

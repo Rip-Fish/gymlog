@@ -1,5 +1,5 @@
 import './styles.css';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
@@ -9,9 +9,11 @@ import { App } from '@capacitor/app';
 import { CapacitorUpdater } from '@capgo/capacitor-updater';
 
 /* ================= constants ================= */
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 const UPDATE_BASE = 'https://raw.githubusercontent.com/Rip-Fish/gymlog/main/updates';
 const NATIVE = Capacitor.isNativePlatform();
+const RestAlarm = registerPlugin('RestAlarm');
+const HAS_ALARM = NATIVE && Capacitor.isPluginAvailable('RestAlarm');
 const REST_NOTI_ID = 1001;
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const RESTS = [30, 45, 60, 90, 120, 180];
@@ -139,7 +141,8 @@ function saveDraft() {
 }
 
 /* ================= rest timer & notifications ================= */
-let restTick = 0, endShownT = 0;
+let restTick = 0;
+const curRest = () => db.draft?.rest || ui.testRest || null;
 async function ensureNotiSetup() {
   if (!NATIVE) return;
   try {
@@ -151,13 +154,14 @@ async function ensureNotiSetup() {
 }
 async function scheduleNoti(at, title, body) {
   if (!NATIVE) return;
+  if (HAS_ALARM) { try { await RestAlarm.schedule({ at: Math.round(at), title, body, sound: db.settings.alert === 'sound' }); } catch (e) {} return; }
   try {
     await LocalNotifications.cancel({ notifications: [{ id: REST_NOTI_ID }] });
     await LocalNotifications.schedule({ notifications: [{ id: REST_NOTI_ID, title, body, channelId: db.settings.alert === 'sound' ? 'rest-sound' : 'rest-vibrate',
       smallIcon: 'ic_stat_timer', iconColor: '#39FF14', schedule: { at: new Date(at), allowWhileIdle: true } }] });
   } catch (e) {}
 }
-async function cancelNoti() { if (!NATIVE) return; try { await LocalNotifications.cancel({ notifications: [{ id: REST_NOTI_ID }] }); } catch (e) {} }
+async function cancelNoti() { if (!NATIVE) return; if (HAS_ALARM) { try { await RestAlarm.cancel(); } catch (e) {} return; } try { await LocalNotifications.cancel({ notifications: [{ id: REST_NOTI_ID }] }); } catch (e) {} }
 function nextLabel(d, ei, si) {
   const e = d.ex[ei];
   const k = e.sets.findIndex((x) => !x.done);
@@ -177,18 +181,19 @@ function startRest(ei, si) {
   runTick();
 }
 function adjustRest(sec) {
-  const r = db.draft?.rest; if (!r) return;
+  const r = curRest(); if (!r || r.ended) return;
   r.end = Math.max(Date.now() + 1000, r.end + sec * 1000); r.len = Math.max(r.len + sec, 1);
   save(); scheduleNoti(r.end, '휴식 끝', `${r.next} 시작`); paintRest();
 }
 function stopRest(silent) {
   if (db.draft) db.draft.rest = null;
+  ui.testRest = null;
   clearInterval(restTick); restTick = 0; ui.restOpen = false; cancelNoti();
   if (!silent) { save(); render(); }
 }
 function runTick() { clearInterval(restTick); restTick = setInterval(paintRest, 250); render(); }
 function paintRest() {
-  const r = db.draft?.rest;
+  const r = curRest();
   if (!r) { clearInterval(restTick); restTick = 0; return; }
   const left = Math.max(0, Math.ceil((r.end - Date.now()) / 1000));
   const txt = `${Math.floor(left / 60)}:${pad(left % 60)}`;
@@ -197,11 +202,9 @@ function paintRest() {
   const ring = $('#rt-ring'); if (ring) ring.setAttribute('stroke-dashoffset', String(791.7 * (1 - left / r.len)));
   if (left <= 0 && !r.ended) {
     r.ended = true; save();
-    try { Haptics.vibrate({ duration: 600 }); } catch (e) {}
-    const ov = $('.rest'); if (ov) ov.classList.add('end');
-    const k = $('#rt-kick'); if (k) k.textContent = '휴식 끝 · 다음 세트';
-    clearTimeout(endShownT);
-    endShownT = setTimeout(() => { if (db.draft?.rest?.ended) { db.draft.rest = null; clearInterval(restTick); restTick = 0; ui.restOpen = false; save(); render(); } }, 5000);
+    if (!HAS_ALARM) { try { Haptics.vibrate({ duration: 600 }); } catch (e) {} }
+    clearInterval(restTick); restTick = 0;
+    ui.restOpen = true; ui.sheet = null; render();
   }
 }
 
@@ -231,9 +234,9 @@ function render() {
   const keep = $('.screen')?.scrollTop || 0;
   const sameView = render.last === (view ? view.t + (view.id || '') : ui.tab);
   render.last = view ? view.t + (view.id || '') : ui.tab;
-  app.innerHTML = html + vNav() + vMiniRest() + (ui.restOpen && db.draft?.rest ? vRest() : '') + (ui.sheet ? vSheet() : '') + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : '');
+  app.innerHTML = html + vNav() + vMiniRest() + (ui.restOpen && curRest() ? vRest() : '') + (ui.sheet ? vSheet() : '') + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : '');
   if (sameView) { const s = $('.screen'); if (s) s.scrollTop = keep; }
-  if (db.draft?.rest) paintRest();
+  if (curRest()) paintRest();
   if (!view && ui.tab === 'growth') drawChart();
 }
 
@@ -242,12 +245,13 @@ function vNav() {
   return `<nav class="tabs" aria-label="하단 메뉴">${it.map(([k, l, ic]) => `<button data-a="tab" data-v="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${ic}${l}</button>`).join('')}</nav>`;
 }
 function vMiniRest() {
-  const r = db.draft?.rest;
+  const r = curRest();
   if (!r || ui.restOpen) return '';
   return `<button class="minirest" data-a="restOpen"><span>휴식 중 · 다음 ${esc(r.next)}</span><b id="mini-time"></b></button>`;
 }
 function vRest() {
-  const r = db.draft.rest;
+  const r = curRest();
+  if (r.ended) return vAlarm(r);
   return `<div class="rest${r.ended ? ' end' : ''}" role="dialog" aria-label="휴식 타이머">
     <div style="display:flex;align-items:center;justify-content:space-between">
       <button class="icbtn" data-a="restClose" aria-label="타이머 접기">${ICON.down}</button>
@@ -263,6 +267,16 @@ function vRest() {
       <div style="font-size:13px;color:var(--mute)">다음</div><div style="font-size:17px;font-weight:700">${esc(r.next)}</div>
       ${r.prev ? `<div style="font-size:14px;color:var(--mute)">${esc(r.prev)}</div>` : ''}</div>
     <div style="margin-top:auto;padding-top:20px;font-size:13px;color:var(--mute)">다른 앱으로 넘어가도 휴식이 끝나면 ${db.settings.alert === 'sound' ? '소리와 진동으로' : '진동으로'} 알려요.</div>
+  </div>`;
+}
+
+function vAlarm(r) {
+  return `<div class="alarm" role="alertdialog" aria-label="휴식 끝 알람">
+    <div class="al-kick">${esc(r.label)}</div>
+    <h1 class="big al-big">TIME'S<br>UP</h1>
+    <div class="al-sub kr">휴식 끝</div>
+    <div class="al-next"><span>다음</span><b>${esc(r.next)}</b>${r.prev ? `<small>${esc(r.prev)}</small>` : ''}</div>
+    <button class="al-stop" data-a="alarmStop">알람 종료</button>
   </div>`;
 }
 
@@ -487,12 +501,26 @@ function vSettings() {
       <label class="rowi" style="justify-content:flex-start"><input type="radio" name="alert" data-a="alert" value="vibrate" ${a === 'vibrate' ? 'checked' : ''}><span class="tt"><b>진동만</b><small>음악을 듣는 중에도 끊기지 않아요</small></span></label>
       <label class="rowi" style="justify-content:flex-start"><input type="radio" name="alert" data-a="alert" value="sound" ${a === 'sound' ? 'checked' : ''}><span class="tt"><b>소리 + 진동</b><small>음악이 잠깐 작아졌다 돌아와요</small></span></label></div>
       <button class="pill" style="margin-top:14px;height:48px" data-a="testNoti">5초 뒤 알림 테스트</button></section>
+    ${HAS_ALARM ? vPerms() : ''}
     <section class="sec"><h2>백업</h2><div class="rows">
       <button class="rowi" data-a="export"><span class="tt"><b>백업 파일 내보내기</b><small>루틴과 기록 전체 · 마지막 백업 ${lb}</small></span>${ICON.up}</button>
       <button class="rowi" data-a="import"><span class="tt"><b>백업 파일에서 복원</b><small>지금 기록을 덮어써요. 복원 전에 한 번 더 물어봐요</small></span>${ICON.dl}</button></div>
       <input type="file" id="importFile" accept="application/json,.json" class="sr"></section>
     <section class="sec"><h2>앱 정보</h2><div class="rows"><div class="rowi"><span class="tt"><b>버전 ${esc(ui.ver || APP_VERSION)}</b><small>${esc(ui.update || '새 버전은 앱을 켤 때 자동으로 받아요')}</small></span>${ui.update ? '' : '<span class="badge">최신</span>'}</div></div></section>
   </main>`;
+}
+
+function vPerms() {
+  const p = ui.perm || {};
+  const row = (k, ok, t, d) => `<button class="rowi" data-a="perm" data-v="${k}"><span class="tt"><b>${t}</b><small>${d}</small></span>${ok ? '<span class="badge">허용됨</span>' : '<span class="badge" style="color:#0A0A0A;background:var(--neon)">허용하기</span>'}</button>`;
+  return `<section class="sec"><h2>알람이 화면 맨 앞에 뜨게 하기</h2><div class="rows">
+    ${row('overlay', p.overlay, '다른 앱 위에 표시', '책 앱 등을 보고 있어도 휴식이 끝나면 이 앱이 맨 앞으로 나와요')}
+    ${row('full', p.fullScreen, '전체 화면 알림', '화면이 꺼져 있거나 잠겨 있을 때 알람 화면을 띄워요')}</div>
+    ${p.notifications === false ? '<div class="note" style="color:var(--danger);margin-top:8px">알림이 꺼져 있어요. 휴대폰 설정 › 앱 › 운동 기록 › 알림을 켜 주세요.</div>' : ''}</section>`;
+}
+async function refreshPerm() {
+  if (!HAS_ALARM) return;
+  try { ui.perm = await RestAlarm.status(); if (ui.stack.at(-1)?.t === 'settings') render(); } catch (e) {}
 }
 
 /* ---------- 시트 ---------- */
@@ -592,7 +620,9 @@ app.addEventListener('click', async (e) => {
     case 'restClose': ui.restOpen = false; render(); break;
     case 'restAdj': adjustRest(+v); break;
     case 'restEnd': stopRest(); break;
-    case 'settings': push({ t: 'settings' }); break;
+    case 'alarmStop': stopRest(); break;
+    case 'perm': if (v === 'overlay') RestAlarm.openOverlaySettings().catch(() => {}); else RestAlarm.openFullScreenSettings().catch(() => {}); break;
+    case 'settings': push({ t: 'settings' }); refreshPerm(); break;
     case 'editSplit': push({ t: 'splitEdit', id: v }); break;
     case 'addSplit': ui.sheet = { t: 'split', id: null, name: '', cardio: '' }; render(); setTimeout(() => $('#spname')?.focus(), 50); break;
     case 'renameSplit': { const s = splitById(ui.stack.at(-1).id); ui.sheet = { t: 'split', id: s.id, name: s.name, cardio: s.cardio || '' }; render(); break; }
@@ -635,7 +665,15 @@ app.addEventListener('click', async (e) => {
     case 'delSession': if (confirm('이 운동 기록을 삭제할까요? 되돌릴 수 없어요.')) { db.sessions = db.sessions.filter((x) => x.id !== ui.stack.at(-1).id); save(); pop(); } break;
     case 'gMode': ui.gMode = v; render(); break;
     case 'gPer': ui.gPer = +v; render(); break;
-    case 'testNoti': await ensureNotiSetup(); await scheduleNoti(Date.now() + 5000, '알림 테스트', '휴식이 끝나면 이렇게 알려요'); toast(NATIVE ? '5초 뒤에 알림이 와요. 다른 앱으로 나가 봐도 돼요' : '폰 앱에서만 알림이 와요'); break;
+    case 'testNoti': {
+      if (db.draft?.rest) { toast('휴식 타이머가 도는 중에는 테스트할 수 없어요'); return; }
+      await ensureNotiSetup();
+      ui.testRest = { end: Date.now() + 5000, len: 5, label: '알람 테스트', next: '휴식이 끝나면 이렇게 알려요', prev: '' };
+      await scheduleNoti(ui.testRest.end, '휴식 끝 · 알람 테스트', '휴식이 끝나면 이렇게 알려요');
+      runTick(); ui.restOpen = false; render();
+      toast(NATIVE ? '5초 뒤에 알람이 울려요. 다른 앱으로 나가 봐도 돼요' : '폰 앱에서만 알람이 울려요');
+      break;
+    }
     case 'export': exportBackup(); break;
     case 'import': $('#importFile')?.click(); break;
   }
@@ -712,6 +750,15 @@ async function checkUpdate() {
   } catch (e) {}
 }
 
+/* 알림의 '알람 종료' 버튼으로 끈 경우 앱 안의 알람 화면도 같이 닫는다 */
+async function syncStopped() {
+  if (!HAS_ALARM) return;
+  try {
+    const { at } = await RestAlarm.stoppedAt(); const r = curRest();
+    if (r && at && at >= r.end - 1000) { if (db.draft) db.draft.rest = null; ui.testRest = null; ui.restOpen = false; clearInterval(restTick); restTick = 0; save(); }
+  } catch (e) {}
+}
+
 /* ================= boot ================= */
 async function boot() {
   await load();
@@ -719,9 +766,11 @@ async function boot() {
     try { await CapacitorUpdater.notifyAppReady(); } catch (e) {}
     App.addListener('backButton', () => { if (!back()) App.minimizeApp(); });
     App.addListener('pause', () => flush());
-    App.addListener('resume', () => { if (db.draft?.rest) paintRest(); render(); checkUpdate(); });
+    App.addListener('resume', async () => { await syncStopped(); if (curRest()) { paintRest(); if (curRest()?.ended) ui.restOpen = true; } render(); refreshPerm(); checkUpdate(); });
   }
-  if (db.draft?.rest) { if (db.draft.rest.end < Date.now() - 5000) db.draft.rest = null; else runTick(); }
+  await syncStopped();
+  const r0 = db.draft?.rest;
+  if (r0) { if (r0.end < Date.now() - 30 * 60000) { db.draft.rest = null; cancelNoti(); } else if (r0.end <= Date.now()) { r0.ended = true; ui.restOpen = true; } else runTick(); }
   render();
   setInterval(() => { if (ui.tab === 'today' && !ui.stack.length && db.draft && !app.contains(document.activeElement) ) render(); }, 30000);
   checkUpdate();
