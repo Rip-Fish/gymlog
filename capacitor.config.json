@@ -1,0 +1,22 @@
+{
+ "appId": "com.soo.gymlog",
+ "appName": "운동 기록",
+ "webDir": "www",
+ "android": {
+  "adjustMarginsForEdgeToEdge": "force",
+  "backgroundColor": "#0A0A0A"
+ },
+ "plugins": {
+  "LocalNotifications": {
+   "smallIcon": "ic_stat_timer",
+   "iconColor": "#C8102E"
+  },
+  "CapacitorUpdater": {
+   "autoUpdate": false,
+   "statsUrl": "",
+   "resetWhenUpdate": true,
+   "appReadyTimeout": 10000
+  }
+ },
+ "backgroundColor": "#0A0A0A"
+}
