@@ -9,7 +9,7 @@ import { App } from '@capacitor/app';
 import { CapacitorUpdater } from '@capgo/capacitor-updater';
 
 /* ================= constants ================= */
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.1.1';
 const UPDATE_BASE = 'https://raw.githubusercontent.com/Rip-Fish/gymlog/main/updates';
 const NATIVE = Capacitor.isNativePlatform();
 const RestAlarm = registerPlugin('RestAlarm');
@@ -236,6 +236,10 @@ function render() {
   render.last = view ? view.t + (view.id || '') : ui.tab;
   app.innerHTML = html + vNav() + vMiniRest() + (ui.restOpen && curRest() ? vRest() : '') + (ui.sheet ? vSheet() : '') + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : '');
   if (sameView) { const s = $('.screen'); if (s) s.scrollTop = keep; }
+  // 패널·팝업이 떠 있으면 뒤 화면은 스크롤도, 터치도 안 되게 막는다
+  const modal = !!ui.sheet || (ui.restOpen && !!curRest());
+  app.classList.toggle('modal', modal);
+  app.querySelectorAll('.screen, nav.tabs, .minirest').forEach((el) => { if (modal) el.setAttribute('inert', ''); else el.removeAttribute('inert'); });
   if (curRest()) paintRest();
   if (!view && ui.tab === 'growth') drawChart();
 }

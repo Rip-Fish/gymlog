@@ -243,3 +243,9 @@ textarea.tin { height: auto; min-height: 76px; padding: 12px 18px; border-radius
 .al-stop { margin-top: 22px; height: 76px; border-radius: 40px; border: 0; background: #0A0A0A; color: var(--neon); font-size: 22px; font-weight: 800; }
 @media (prefers-reduced-motion: no-preference) { .al-big { animation: alpulse 1s ease-in-out infinite alternate; } }
 @keyframes alpulse { from { opacity: 1; } to { opacity: .55; } }
+
+/* 패널·팝업이 열려 있을 때 뒤 화면 잠금 */
+#app.modal .screen { overflow: hidden; touch-action: none; }
+.scrim { touch-action: none; overscroll-behavior: contain; }
+.sheet, .rest, .alarm { overscroll-behavior: contain; touch-action: pan-y; }
+.sheet > *, .rest > *, .alarm > * { flex-shrink: 0; }
